@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AutoRecord</string>
+    <string name="service_desc">Автоматично натиска бутона за запис на разговор в системния номеронабирач.</string>
+</resources>
