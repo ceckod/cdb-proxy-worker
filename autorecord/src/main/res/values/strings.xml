@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Auto Запис</string>
+    <string name="service_desc">Автоматично натиска бутона „Запис" по време на разговор.</string>
+</resources>
