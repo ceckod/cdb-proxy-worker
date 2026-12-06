@@ -121,7 +121,8 @@ class AutoRecordService : AccessibilityService() {
             (l.contains("record") || l.contains("запис") || l.contains("запиш"))
 
     private fun isMore(l: String): Boolean =
-        l == "още" || l.startsWith("още ") || l == "more" ||
+        l == "още" || l.startsWith("още ") || l == "повече" ||
+            l.startsWith("повече опции") || l == "more" ||
             l.startsWith("more ") || l.contains("more options")
 
     private fun collect(
