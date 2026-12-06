@@ -43,6 +43,9 @@ class AutoRecordService : AccessibilityService() {
     private var connectedAt = 0L      // първо виждане на АКТИВЕН бутон за запис = разговорът е вдигнат
     private var inCallSince = 0L
     private var alerted = false
+    private var callId = 0L
+    private var callName: String? = null
+    private var callRecorded = false   // записът вече тръгна в това обаждане - не стартирай нова сесия
     private var xRecord = emptyList<String>()
     private var xMore = emptyList<String>()
     private var xActive = emptyList<String>()
@@ -65,7 +68,7 @@ class AutoRecordService : AccessibilityService() {
         }
         createChannels()
         statusNotification("AutoRecord е готов", "Чака обаждане", false)
-        addLog("Услугата е свързана (v1.2)")
+        addLog("Услугата е свързана (v1.3)")
         runCleanup()
         save()
     }
@@ -80,15 +83,16 @@ class AutoRecordService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private fun onAudioMode(mode: Int) {
-        if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL) startSession()
-        else if (mode == AudioManager.MODE_NORMAL) endSession("Разговорът приключи")
+        if (mode == AudioManager.MODE_NORMAL) { resetCall(); endSession("Разговорът приключи") }
+        else if (!callRecorded && (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL)) startSession()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         events++
         // резервен старт (SDK < 31 или пропуснат listener)
         val m = audio.mode
-        if (!polling && (m == AudioManager.MODE_RINGTONE || m == AudioManager.MODE_IN_CALL)) startSession()
+        if (m == AudioManager.MODE_NORMAL) resetCall()
+        if (!polling && !callRecorded && (m == AudioManager.MODE_RINGTONE || m == AudioManager.MODE_IN_CALL)) startSession()
         if (events % 20 == 0) save()
     }
 
@@ -96,6 +100,7 @@ class AutoRecordService : AccessibilityService() {
         if (polling) return
         polling = true
         sessionStart = System.currentTimeMillis()
+        if (callId == 0L) { callId = sessionStart; callName = null; CallStore.add(this, callId) }
         clicks = 0
         menuOpenedByUs = false
         connectedAt = 0L; inCallSince = 0L; alerted = false
@@ -120,7 +125,7 @@ class AutoRecordService : AccessibilityService() {
             if (!polling) return
             val now = System.currentTimeMillis()
             val mode = audio.mode
-            if (mode == AudioManager.MODE_NORMAL) { endSession("Режим NORMAL - край"); return }
+            if (mode == AudioManager.MODE_NORMAL) { resetCall(); endSession("Режим NORMAL - край"); return }
             if (mode == AudioManager.MODE_IN_CALL && inCallSince == 0L) inCallSince = now
             checkFailure(now)
             if (now - sessionStart > 180_000) { endSession("Отказвам се след 3 мин."); return }
@@ -153,11 +158,20 @@ class AutoRecordService : AccessibilityService() {
 
         for ((label, _) in nodes) if (seen.size < 100) seen.add(label)
 
+        if (callId != 0L && callName == null) {
+            extractCaller(nodes)?.let { (n, sub) ->
+                callName = n
+                CallStore.update(this, callId) { o -> o.put("name", n).put("sub", sub) }
+            }
+        }
+
         val inCall = nodes.any { (l, _) -> markers.any { l.contains(it) } }
 
         // 3. Записът вече тече?
         if (nodes.any { (l, _) -> isActive(l) }) {
             if (menuOpenedByUs) { performGlobalAction(GLOBAL_ACTION_BACK); menuOpenedByUs = false }
+            callRecorded = true
+            if (callId != 0L) CallStore.update(this, callId) { o -> if (!o.has("rec")) o.put("rec", now) }
             statusNotification("Записът тече ✓", "AutoRecord", true)
             vibrate(longArrayOf(0, 150))
             endSession("Записът тече (след $clicks клик/а)")
@@ -215,7 +229,7 @@ class AutoRecordService : AccessibilityService() {
     }
 
     private fun isActive(l: String) =
-        l.contains("stop") || l.contains("спир") || l.contains("спри") || l.contains("записва се") || l == "recording" ||
+        l.contains("stop") || l.contains("спир") || l.contains("спри") || l.contains("записва се") || l.contains("се записва") || l == "recording" ||
             xActive.any { l.contains(it) }
 
     private fun isRecord(l: String) =
@@ -235,9 +249,37 @@ class AutoRecordService : AccessibilityService() {
             alerted = true
             val why = if (buttonButNoRecord) "бутонът е натиснат, но записът не тръгна" else "не виждам бутон за запис"
             addLog("ТРЕВОГА: $why")
+            if (callId != 0L) CallStore.update(this, callId) { o -> o.put("alert", why) }
             alertNotification("Записът НЕ тръгна", why)
             vibrate(longArrayOf(0, 400, 200, 400))
         }
+    }
+
+    private fun resetCall() {
+        callRecorded = false
+        if (callId != 0L) {
+            val id = callId; val t = System.currentTimeMillis()
+            CallStore.update(this, id) { o -> o.put("end", t) }
+            callId = 0L; callName = null
+        }
+    }
+
+    /** Име и подредица на обаждащия се от екрана на набирача (contact_grid_*). */
+    private fun extractCaller(nodes: List<Pair<String, AccessibilityNodeInfo>>): Pair<String, String>? {
+        fun after(key: String): String? {
+            val i = nodes.indexOfFirst { it.first == key }
+            if (i < 0) return null
+            for (j in i + 1 until nodes.size) {
+                val l = nodes[j].first
+                if (l.startsWith("contact_grid")) return null
+                if (l.contains(":id/") || l.startsWith("снимка на контакта") || l.startsWith("com.google")) continue
+                val n = nodes[j].second
+                return (n.text ?: n.contentDescription)?.toString()?.trim()
+            }
+            return null
+        }
+        val name = after("contact_grid_middle_row") ?: return null
+        return name to (after("contact_grid_bottom_row") ?: "")
     }
 
     private fun createChannels() {
