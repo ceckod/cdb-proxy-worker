@@ -1,0 +1,65 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip uploaded ZIP files
+        run: |
+          set -e
+          shopt -s nullglob
+          for ZIP in *.zip; do
+            echo "Разархивирам $ZIP"
+            T=$(mktemp -d)
+            unzip -q "$ZIP" -d "$T"
+            # ако всичко е в една папка, вземи съдържанието ѝ
+            if [ "$(ls -A "$T" | wc -l)" = "1" ] && [ -d "$T/$(ls "$T")" ]; then
+              SRC="$T/$(ls "$T")"
+            else
+              SRC="$T"
+            fi
+            rm -rf "$SRC/.github"
+            # приложенията (папки с build.gradle.kts) се подменят изцяло
+            for D in "$SRC"/*/; do
+              D=${D%/}
+              if [ -f "$D/build.gradle.kts" ]; then
+                rm -rf "./$(basename "$D")"
+              fi
+            done
+            cp -a "$SRC"/. .
+            rm -f "$ZIP"
+          done
+          chmod +x gradlew || true
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -m "Add files from zip"; git push; }
+
+      - name: Set up JDK
+        if: hashFiles('gradlew') != ''
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build debug APKs
+        if: hashFiles('gradlew') != ''
+        run: ./gradlew assembleDebug
+
+      - name: Upload APKs
+        if: hashFiles('gradlew') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: "*/build/outputs/apk/debug/*.apk"
+          
