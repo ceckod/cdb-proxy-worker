@@ -15,9 +15,9 @@ object CallStore {
 
     @Synchronized private fun save(c: Context, a: JSONArray) { p(c).edit().putString(K, a.toString()).apply() }
 
-    @Synchronized fun add(c: Context, id: Long) {
+    @Synchronized fun add(c: Context, id: Long, dir: String = "") {
         val a = load(c)
-        a.put(JSONObject().put("id", id))
+        a.put(JSONObject().put("id", id).put("dir", dir))
         while (a.length() > MAX) a.remove(0)
         save(c, a)
     }

@@ -45,6 +45,7 @@ class AutoRecordService : AccessibilityService() {
     private var alerted = false
     private var callId = 0L
     private var callName: String? = null
+    private var callIn = false
     private var callRecorded = false   // записът вече тръгна в това обаждане - не стартирай нова сесия
     private var xRecord = emptyList<String>()
     private var xMore = emptyList<String>()
@@ -69,7 +70,7 @@ class AutoRecordService : AccessibilityService() {
         createChannels()
         WatchdogJob.schedule(this)
         statusNotification("AutoRecord е готов", "Чака обаждане", false)
-        addLog("Услугата е свързана (v1.4)")
+        addLog("Услугата е свързана (v1.5)")
         runCleanup()
         save()
     }
@@ -102,7 +103,7 @@ class AutoRecordService : AccessibilityService() {
         if (polling) return
         polling = true
         sessionStart = System.currentTimeMillis()
-        if (callId == 0L) { callId = sessionStart; callName = null; CallStore.add(this, callId) }
+        if (callId == 0L) { callId = sessionStart; callName = null; CallStore.add(this, callId, if (audio.mode == AudioManager.MODE_RINGTONE) "in" else "out"); callIn = audio.mode == AudioManager.MODE_RINGTONE }
         clicks = 0
         menuOpenedByUs = false
         connectedAt = 0L; inCallSince = 0L; alerted = false
@@ -137,6 +138,10 @@ class AutoRecordService : AccessibilityService() {
     }
 
     private fun step(now: Long, mode: Int) {
+        if (mode == AudioManager.MODE_RINGTONE && !callIn && callId != 0L) {
+            callIn = true
+            CallStore.update(this, callId) { o -> o.put("dir", "in") }
+        }
         // 1. Екран изгасен (до ухото)? Събуди за кратко, но само докато разговорът е вече "в линия".
         if (mode == AudioManager.MODE_IN_CALL && !power.isInteractive && now - lastWake > 3_000) {
             lastWake = now
