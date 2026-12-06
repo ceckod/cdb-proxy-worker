@@ -67,8 +67,9 @@ class AutoRecordService : AccessibilityService() {
             try { audio.addOnModeChangedListener(mainExecutor, modeListener) } catch (_: Throwable) {}
         }
         createChannels()
+        WatchdogJob.schedule(this)
         statusNotification("AutoRecord е готов", "Чака обаждане", false)
-        addLog("Услугата е свързана (v1.3)")
+        addLog("Услугата е свързана (v1.4)")
         runCleanup()
         save()
     }
@@ -89,6 +90,7 @@ class AutoRecordService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         events++
+        if (polling) return   // по време на разговор работи цикълът, не прави излишна работа
         // резервен старт (SDK < 31 или пропуснат listener)
         val m = audio.mode
         if (m == AudioManager.MODE_NORMAL) resetCall()

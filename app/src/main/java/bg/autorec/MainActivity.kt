@@ -49,6 +49,7 @@ class MainActivity : Activity() {
         }
         root.addView(bar)
         setContentView(root)
+        WatchdogJob.schedule(this)
         show(0)
     }
 
@@ -87,7 +88,13 @@ class MainActivity : Activity() {
             text = "Отвори Google Phone (за аудиото)"
             setOnClickListener {
                 val i = packageManager.getLaunchIntentForPackage("com.google.android.dialer")
-                if (i != null) startActivity(i) else Toast.makeText(context, "Google Phone не е намерен", Toast.LENGTH_SHORT).show()
+                    ?: packageManager.getLaunchIntentForPackage("com.android.dialer")
+                try {
+                    // ако не е намерен по име, отвори списъка с обаждания на системния набирач
+                    startActivity(i ?: Intent(Intent.ACTION_VIEW).setType(android.provider.CallLog.Calls.CONTENT_TYPE))
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "Не мога да отворя набирача", Toast.LENGTH_SHORT).show()
+                }
             }
         })
         col.addView(tv("Самите аудио файлове се пазят в Google Phone (Скорошни → разговора → Записи) и не са достъпни оттук. Тук е историята кога е тръгнал запис.", 12f, false, Color.GRAY))
@@ -96,7 +103,8 @@ class MainActivity : Activity() {
         val today = fmt("dd.MM.yyyy", System.currentTimeMillis())
         val yest = fmt("dd.MM.yyyy", System.currentTimeMillis() - 86_400_000L)
         if (calls.isEmpty()) col.addView(tv("\nОще няма обаждания.", 14f))
-        for (c in calls) {
+        if (calls.size > 100) col.addView(tv("Показани са последните 100.", 12f, false, Color.GRAY))
+        for (c in calls.take(100)) {
             val id = c.optLong("id")
             val day = fmt("dd.MM.yyyy", id)
             if (day != lastDay) {
@@ -136,7 +144,7 @@ class MainActivity : Activity() {
         val p = getSharedPreferences("diag", MODE_PRIVATE)
         val t = p.getLong("time", 0L)
         val last = if (t == 0L) "никога" else fmt("dd.MM HH:mm:ss", t)
-        return "AutoRecord v1.3 | ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE}\n" +
+        return "AutoRecord v1.4 | ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE}\n" +
             "Услугата е включена: ${if (serviceOn()) "ДА" else "НЕ"}\n" +
             "Батерия без оптимизация: ${if (pm.isIgnoringBatteryOptimizations(packageName)) "ДА" else "НЕ"}\n" +
             "Събития получени: ${p.getInt("events", 0)}\n" +
