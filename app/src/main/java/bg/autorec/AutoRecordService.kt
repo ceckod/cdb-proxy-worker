@@ -46,6 +46,7 @@ class AutoRecordService : AccessibilityService() {
     private var callId = 0L
     private var callName: String? = null
     private var callIn = false
+    private var debugLabels = false
     private var callRecorded = false   // записът вече тръгна в това обаждане - не стартирай нова сесия
     private var xRecord = emptyList<String>()
     private var xMore = emptyList<String>()
@@ -70,7 +71,7 @@ class AutoRecordService : AccessibilityService() {
         createChannels()
         WatchdogJob.schedule(this)
         statusNotification("AutoRecord е готов", "Чака обаждане", false)
-        addLog("Услугата е свързана (v1.5)")
+        addLog("Услугата е свързана (v1.5.1)")
         runCleanup()
         save()
     }
@@ -107,6 +108,7 @@ class AutoRecordService : AccessibilityService() {
         clicks = 0
         menuOpenedByUs = false
         connectedAt = 0L; inCallSince = 0L; alerted = false
+        debugLabels = Cfg.prefs(this).getBoolean("debug_labels", false)
         xRecord = Cfg.words(this, "w_record"); xMore = Cfg.words(this, "w_more"); xActive = Cfg.words(this, "w_active")
         addLog("Старт на разговор, режим=${audio.mode}")
         save()
@@ -163,7 +165,7 @@ class AutoRecordService : AccessibilityService() {
         if (roots.isEmpty()) return
         roots.forEach { collect(it, nodes) }
 
-        for ((label, _) in nodes) if (seen.size < 100) seen.add(label)
+        if (debugLabels) for ((label, _) in nodes) if (seen.size < 150) seen.add(label)
 
         if (callId != 0L && callName == null) {
             extractCaller(nodes)?.let { (n, sub) ->
@@ -186,13 +188,17 @@ class AutoRecordService : AccessibilityService() {
         }
 
         // 4. Активен бутон "Запис"
-        val rec = nodes.firstOrNull { (l, n) -> isRecord(l) && n.isEnabled }
-        if (rec != null) {
-            if (connectedAt == 0L) connectedAt = now
+        // кандидати: първо елементът с id "..button_record", после текстовете; пробва всички докато някой кликне
+        val recs = nodes.filter { (l, n) -> isRecord(l) && n.isEnabled }.sortedBy { if (it.first.contains("button_record")) 0 else 1 }
+        if (recs.isNotEmpty()) {
             if (now - lastClick >= 1_200 && clicks < 20) {
                 lastClick = now; clicks++
-                val ok = clickNode(rec.second)
-                addLog("Клик запис \"${rec.first}\": $ok")
+                var okLabel: String? = null
+                for (r in recs) { if (clickNode(r.second)) { okLabel = r.first; break } }
+                if (okLabel != null) {
+                    if (connectedAt == 0L) connectedAt = now   // алармата се брои от успешния клик
+                    addLog("Клик запис: успех ($okLabel)")
+                } else addLog("Клик запис: неуспех (${recs.size} кандидата)")
             }
             return
         }
@@ -330,15 +336,16 @@ class AutoRecordService : AccessibilityService() {
     }
 
     private fun addLog(s: String) {
+        if (logLines.isNotEmpty() && logLines.last().substring(9) == s) return   // без повтарящи се редове
         logLines.add(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()) + " " + s)
-        while (logLines.size > 150) logLines.removeAt(0)
+        while (logLines.size > 60) logLines.removeAt(0)
     }
 
     private fun save() {
         getSharedPreferences("diag", MODE_PRIVATE).edit()
             .putInt("events", events)
             .putLong("time", System.currentTimeMillis())
-            .putString("labels", seen.joinToString(" | "))
+            .putString("labels", if (debugLabels) seen.joinToString(" | ") else "")
             .putString("log", logLines.joinToString("\n"))
             .apply()
     }

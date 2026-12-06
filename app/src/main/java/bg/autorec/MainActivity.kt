@@ -235,12 +235,13 @@ class MainActivity : Activity() {
         val p = getSharedPreferences("diag", MODE_PRIVATE)
         val t = p.getLong("time", 0L)
         val last = if (t == 0L) "никога" else fmt("dd.MM HH:mm:ss", t)
-        return "AutoRecord v1.5 | ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE}\n" +
+        return "AutoRecord v1.5.1 | ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE}\n" +
             "Услугата е включена: ${if (serviceOn()) "ДА" else "НЕ"}\n" +
             "Батерия без оптимизация: ${if (pm.isIgnoringBatteryOptimizations(packageName)) "ДА" else "НЕ"}\n" +
             "Събития получени: ${p.getInt("events", 0)}\n" +
-            "Последна активност: $last\n\nДействия:\n${p.getString("log", "-")}\n\n" +
-            "Видени надписи:\n${p.getString("labels", "-")}"
+            "Последна активност: $last\n\nДействия:\n${p.getString("log", "-")}" +
+            (if (Cfg.prefs(this).getBoolean("debug_labels", false))
+                "\n\nВидени надписи (може да съдържат имена и номера!):\n${p.getString("labels", "-")}" else "")
     }
 
     private fun logView(): View {
@@ -289,6 +290,12 @@ class MainActivity : Activity() {
             }
         }
         col.addView(tv("Заключването ползва отпечатъка/лицето или ПИН-а/шаблона на самия телефон. При включено заключване екранът не може да се снима.", 12f, false, cSub))
+
+        head("Лог")
+        btn("Подробен лог (надписи от екрана): " + if (Cfg.prefs(this).getBoolean("debug_labels", false)) "ВКЛ" else "изкл") {
+            val c = Cfg.prefs(this); c.edit().putBoolean("debug_labels", !c.getBoolean("debug_labels", false)).apply(); show(2)
+        }
+        col.addView(tv("Включвай го само при проблем: записва всичко, което набирачът показва (вкл. имена и номера от контактите). По подразбиране е изключен.", 12f, false, cSub))
 
         head("Система")
         btn("Настройки за достъпност") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
